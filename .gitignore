@@ -4,6 +4,9 @@ __pycache__/
 .venv/
 venv/
 
+# YOLO model weights (downloaded on first inference)
+*.pt
+
 # Environment files
 .env
 .env.*

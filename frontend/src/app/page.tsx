@@ -2,74 +2,48 @@
 
 import { useEffect, useState } from "react";
 
-type HealthState = "checking" | "connected" | "error";
+import CameraPanel from "@/components/CameraPanel";
+import { fetchHealth } from "@/lib/api";
 
-type HealthResponse = {
-  status: "ok";
-  service: "visionai-api";
-};
-
-const apiBaseUrl =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
-
-function isHealthResponse(payload: unknown): payload is HealthResponse {
-  if (typeof payload !== "object" || payload === null) {
-    return false;
-  }
-
-  return (
-    "status" in payload &&
-    payload.status === "ok" &&
-    "service" in payload &&
-    payload.service === "visionai-api"
-  );
-}
+type BackendState = "checking" | "connected" | "error";
 
 export default function Home() {
-  const [health, setHealth] = useState<HealthState>("checking");
+  const [backend, setBackend] = useState<BackendState>("checking");
 
   useEffect(() => {
-    const controller = new AbortController();
+    let cancelled = false;
 
     async function checkBackend() {
       try {
-        const response = await fetch(`${apiBaseUrl}/api/health`, {
-          cache: "no-store",
-          signal: controller.signal,
-        });
-
-        if (!response.ok) {
-          throw new Error(`Backend returned HTTP ${response.status}`);
-        }
-
-        const payload: unknown = await response.json();
-        if (!isHealthResponse(payload)) {
-          throw new Error("Backend returned an unexpected health response");
-        }
-
-        setHealth("connected");
+        await fetchHealth();
+        if (!cancelled) setBackend("connected");
       } catch {
-        if (!controller.signal.aborted) {
-          setHealth("error");
-        }
+        if (!cancelled) setBackend("error");
       }
     }
 
     void checkBackend();
-    return () => controller.abort();
+    const interval = setInterval(() => {
+      void checkBackend();
+    }, 10_000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
   }, []);
 
   const connectionLabel = {
     checking: "Checking connection",
     connected: "API connected",
     error: "API unavailable",
-  }[health];
+  }[backend];
 
   const connectionStyle = {
     checking: "bg-amber-400",
     connected: "bg-emerald-400",
     error: "bg-rose-400",
-  }[health];
+  }[backend];
 
   return (
     <main className="min-h-screen overflow-hidden">
@@ -110,6 +84,17 @@ export default function Home() {
           </div>
         </header>
 
+        {backend === "error" && (
+          <p
+            className="mt-4 rounded-lg border border-rose-400/20 bg-rose-400/[0.07] px-4 py-3 text-xs text-rose-300"
+            role="alert"
+          >
+            Backend unreachable at{" "}
+            {process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000"}.
+            Start the FastAPI server — detection cannot run without it.
+          </p>
+        )}
+
         <section className="grid flex-1 content-center gap-12 py-14 lg:grid-cols-[1.05fr_0.95fr] lg:gap-20">
           <div className="flex flex-col justify-center">
             <p className="mb-5 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-blue-300">
@@ -122,8 +107,9 @@ export default function Home() {
               <span className="text-slate-400">starts here.</span>
             </h1>
             <p className="mt-6 max-w-lg text-base leading-7 text-slate-400">
-              A private computer vision workspace, built to run detection locally
-              with OpenCV and YOLO.
+              A private computer vision workspace. Camera frames are analyzed by
+              the local FastAPI backend with YOLO. It recognizes common objects
+              and animals, but not every object, plant, or species.
             </p>
 
             <div className="mt-9 flex flex-wrap gap-3">
@@ -143,78 +129,15 @@ export default function Home() {
           </div>
 
           <div className="flex items-center">
-            <div className="w-full rounded-2xl border border-white/[0.09] bg-[#0d111b]/90 p-5 shadow-2xl shadow-black/20 sm:p-7">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <p className="text-sm font-semibold text-white">Project status</p>
-                  <p className="mt-1 text-xs text-slate-500">Foundation · Stage 1 of 4</p>
-                </div>
-                <span className="rounded-full border border-blue-400/20 bg-blue-400/[0.08] px-2.5 py-1 text-[11px] font-medium text-blue-300">
-                  SETUP
-                </span>
-              </div>
-
-              <div className="mt-7 space-y-3">
-                <div className="flex items-center justify-between rounded-xl border border-white/[0.07] bg-white/[0.025] p-4">
-                  <div className="flex items-center gap-3">
-                    <span className="grid h-9 w-9 place-items-center rounded-lg bg-emerald-400/10 text-emerald-300">
-                      <svg viewBox="0 0 20 20" fill="none" className="h-4 w-4" aria-hidden="true">
-                        <path d="m5 10 3.2 3.2L15.5 6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                      </svg>
-                    </span>
-                    <span>
-                      <span className="block text-sm font-medium text-slate-200">Web dashboard</span>
-                      <span className="mt-0.5 block text-xs text-slate-500">Next.js · TypeScript</span>
-                    </span>
-                  </div>
-                  <span className="text-xs text-emerald-300">Ready</span>
-                </div>
-
-                <div className="flex items-center justify-between rounded-xl border border-white/[0.07] bg-white/[0.025] p-4">
-                  <div className="flex items-center gap-3">
-                    <span className={`h-2.5 w-2.5 rounded-full ${connectionStyle}`} />
-                    <span>
-                      <span className="block text-sm font-medium text-slate-200">Python API</span>
-                      <span className="mt-0.5 block text-xs text-slate-500">FastAPI · /api/health</span>
-                    </span>
-                  </div>
-                  <span className="text-xs text-slate-400">
-                    {health === "connected" ? "Ready" : health === "error" ? "Offline" : "Checking"}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between rounded-xl border border-white/[0.07] bg-white/[0.025] p-4">
-                  <div className="flex items-center gap-3">
-                    <span className="grid h-9 w-9 place-items-center rounded-lg bg-slate-400/10 text-slate-400">
-                      <svg viewBox="0 0 20 20" fill="none" className="h-4 w-4" aria-hidden="true">
-                        <rect x="3" y="4" width="14" height="12" rx="2" stroke="currentColor" strokeWidth="1.4" />
-                        <circle cx="10" cy="10" r="2.5" stroke="currentColor" strokeWidth="1.4" />
-                        <path d="m5 4 1-2h3l1 2" stroke="currentColor" strokeWidth="1.4" />
-                      </svg>
-                    </span>
-                    <span>
-                      <span className="block text-sm font-medium text-slate-200">Detection pipeline</span>
-                      <span className="mt-0.5 block text-xs text-slate-500">OpenCV + YOLO</span>
-                    </span>
-                  </div>
-                  <span className="text-xs text-slate-500">Next stage</span>
-                </div>
-              </div>
-
-              <div className="mt-5 rounded-xl border border-blue-400/15 bg-blue-400/[0.045] p-4">
-                <p className="text-xs font-medium text-blue-200">Next up</p>
-                <p className="mt-1.5 text-sm leading-6 text-slate-400">
-                  Add secure image input and real YOLO detections, then connect a
-                  live camera with controlled frame sampling.
-                </p>
-              </div>
-            </div>
+            <CameraPanel />
           </div>
         </section>
 
         <footer className="flex flex-col gap-2 border-t border-white/[0.08] pt-5 text-xs text-slate-600 sm:flex-row sm:items-center sm:justify-between">
           <span>VisionAI · Development workspace</span>
-          <span>Detection is not enabled in this setup stage.</span>
+          <span>
+            Common COCO categories only; detections come from the FastAPI YOLO backend.
+          </span>
         </footer>
       </div>
     </main>
